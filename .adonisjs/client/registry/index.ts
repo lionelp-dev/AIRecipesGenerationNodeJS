@@ -6,11 +6,11 @@ import type { ApiDefinition } from './tree.d.ts'
 const placeholder: any = {}
 
 const routes = {
-  'recipe_discovery.discover': {
+  'recipes.book': {
     methods: ["POST"],
-    pattern: '/internal/recipes/discover',
-    tokens: [{"old":"/internal/recipes/discover","type":0,"val":"internal","end":""},{"old":"/internal/recipes/discover","type":0,"val":"recipes","end":""},{"old":"/internal/recipes/discover","type":0,"val":"discover","end":""}],
-    types: placeholder as Registry['recipe_discovery.discover']['types'],
+    pattern: '/recipes/book',
+    tokens: [{"old":"/recipes/book","type":0,"val":"recipes","end":""},{"old":"/recipes/book","type":0,"val":"book","end":""}],
+    types: placeholder as Registry['recipes.book']['types'],
   },
   'recipes.generate': {
     methods: ["POST"],

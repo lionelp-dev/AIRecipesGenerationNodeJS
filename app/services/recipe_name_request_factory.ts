@@ -1,10 +1,24 @@
-import { RECIPE_GENERATION_BATCH_SIZE, RECIPE_METADATA } from '../constants.ts'
-import type { MealTime } from '../constants.ts'
+import type { RecipeGenerationInput } from '../data/requests/recipe/recipe_generation.request.schema.ts'
+import type { RecipeNameRequest } from '../data/requests/recipe/recipe_name_generation.request.schema.ts'
+import type { MealTime } from '../data/requests/recipe/entities/meal_time.schema.ts'
+import { MEAL_TIMES } from '../data/recipe_catalog.ts'
 
 export class RecipeNameRequestFactory {
-  create(prompt: string, selectedMealTimes: MealTime[]) {
-    return Array.from({ length: RECIPE_GENERATION_BATCH_SIZE }, (_, index) => ({
+  create({
+    count,
+    prompt,
+    diet,
+    restrictions,
+    styles,
+    effort,
+    selectedMealTimes,
+  }: RecipeGenerationInput): RecipeNameRequest[] {
+    return Array.from({ length: count }, (_, index) => ({
       prompt,
+      diet,
+      restrictions,
+      styles,
+      effort,
       requiredMealTimeSlug: this.getMealTimeSlug(index, selectedMealTimes),
     }))
   }
@@ -24,9 +38,8 @@ export class RecipeNameRequestFactory {
   }
 
   private getRandomMealTime(): MealTime | undefined {
-    const { mealTimes } = RECIPE_METADATA
-    const randomIndex = Math.floor(Math.random() * mealTimes.length)
+    const randomIndex = Math.floor(Math.random() * MEAL_TIMES.length)
 
-    return mealTimes[randomIndex]?.slug
+    return MEAL_TIMES[randomIndex]?.slug
   }
 }

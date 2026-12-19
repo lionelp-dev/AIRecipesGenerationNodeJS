@@ -4,11 +4,10 @@ import limiter from '@adonisjs/limiter/services/main'
 import env from '#start/env'
 import { OpenRouterBudgetService } from '#services/openrouter_budget_service'
 import { TraceExternalCall } from '#services/trace_external_call'
-import { RecipeGenerationBase } from '../../app/use_cases/recipe_generation_base_use_case.js'
-import type { RecipeGenerationRequest } from '../../app/use_cases/recipe_generation_base_use_case.js'
+import { RecipeGenerationUseCase } from '../../app/use_cases/recipe_generation_use_case.js'
 import {
   createGenerationRequest,
-  TEST_SERVICE_TOKEN,
+  TEST_AI_SERVICE_TOKEN,
 } from '../helpers/create_generation_request.js'
 
 class FakeBudgetService extends OpenRouterBudgetService {
@@ -21,13 +20,11 @@ class FakeBudgetService extends OpenRouterBudgetService {
   }
 }
 
-class FakeRecipeGeneration extends RecipeGenerationBase {
+class FakeRecipeGeneration {
   calls = 0
-  lastRequest?: RecipeGenerationRequest
 
-  async execute(request: RecipeGenerationRequest) {
+  async execute() {
     this.calls++
-    this.lastRequest = request
     return {
       recipes: [],
       costs: {
@@ -39,7 +36,6 @@ class FakeRecipeGeneration extends RecipeGenerationBase {
           images: { model: null, cost: 0, total_tokens: 0 },
         },
       },
-      failedRecipeCount: 0,
     }
   }
 }
@@ -49,25 +45,25 @@ test.group('Quota de requêtes de génération de recettes', (group) => {
   let fakeBudgetService: FakeBudgetService
 
   group.each.setup(async () => {
-    const originalMode = env.get('RECIPE_GENERATION_MODE')
-    const originalToken = env.get('SERVICE_TOKEN')
+    const originalToken = env.get('AI_SERVICE_TOKEN')
 
-    env.set('RECIPE_GENERATION_MODE', 'generate')
-    env.set('SERVICE_TOKEN', TEST_SERVICE_TOKEN)
+    env.set('AI_SERVICE_TOKEN', TEST_AI_SERVICE_TOKEN)
     fakeRecipeGeneration = new FakeRecipeGeneration()
     fakeBudgetService = new FakeBudgetService(await app.container.make(TraceExternalCall))
 
     app.container.swap(OpenRouterBudgetService, () => fakeBudgetService)
-    app.container.swap(RecipeGenerationBase, () => fakeRecipeGeneration)
+    app.container.swap(
+      RecipeGenerationUseCase,
+      () => fakeRecipeGeneration as unknown as RecipeGenerationUseCase
+    )
 
     return async () => {
       try {
         await limiter.clear(['memory'])
       } finally {
         app.container.restore(OpenRouterBudgetService)
-        app.container.restore(RecipeGenerationBase)
-        env.set('RECIPE_GENERATION_MODE', originalMode)
-        env.set('SERVICE_TOKEN', originalToken)
+        app.container.restore(RecipeGenerationUseCase)
+        env.set('AI_SERVICE_TOKEN', originalToken)
       }
     }
   })
@@ -98,28 +94,33 @@ test.group('Quota de requêtes de génération de recettes', (group) => {
     const blocked = await createGenerationRequest(client, 1)
     blocked.assertStatus(429)
 
-    const otherOwner = await createGenerationRequest(client, 2)
-    otherOwner.assertStatus(200)
+    const otherUser = await createGenerationRequest(client, 2)
+    otherUser.assertStatus(200)
   })
 
-  test('autorise quatre requêtes du même utilisateur en mode read', async ({ client, assert }) => {
-    env.set('RECIPE_GENERATION_MODE', 'read')
-
-    for (let i = 0; i < 4; i++) {
-      const response = await createGenerationRequest(client, 1)
-
-      response.assertStatus(200)
-    }
-
-    assert.equal(fakeRecipeGeneration.calls, 4)
-  })
-
-  test('valide le propriétaire avant de vérifier le budget', async ({ client, assert }) => {
+  test('valide l’utilisateur avant de vérifier le budget', async ({ client, assert }) => {
     const response = await createGenerationRequest(client, 0)
 
     response.assertStatus(422)
+    response.assertBodyContains({
+      errors: { user_id: ['user_id doit être un entier strictement positif.'] },
+    })
     assert.equal(fakeBudgetService.checks, 0)
     assert.equal(fakeRecipeGeneration.calls, 0)
+  })
+
+  test('applique un quota distinct aux requêtes sans user_id', async ({ client, assert }) => {
+    for (let i = 0; i < 3; i++) {
+      const response = await createGenerationRequest(client)
+      response.assertStatus(200)
+    }
+
+    const blocked = await createGenerationRequest(client)
+    blocked.assertStatus(429)
+
+    const identified = await createGenerationRequest(client, 42)
+    identified.assertStatus(200)
+    assert.equal(fakeRecipeGeneration.calls, 4)
   })
 
   test('refuse la génération si le budget est insuffisant après le contrôle du quota', async ({

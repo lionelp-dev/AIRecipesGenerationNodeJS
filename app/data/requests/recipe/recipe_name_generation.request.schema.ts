@@ -1,8 +1,9 @@
-import z from 'zod'
+import type z from 'zod'
+import { mealTimeSchema } from './entities/meal_time.schema.ts'
+import { recipeGenerationCriteriaSchema } from './recipe_generation_criteria.schema.ts'
 
-export const recipeNameRequestSchema = z.object({
-  prompt: z.string(),
-  requiredMealTimeSlug: z.string().trim().min(1).nullable(),
+export const recipeNameRequestSchema = recipeGenerationCriteriaSchema.extend({
+  requiredMealTimeSlug: mealTimeSchema,
 })
 
-export type RecipeNameRequest = z.infer<typeof recipeNameRequestSchema>
+export type RecipeNameRequest = z.output<typeof recipeNameRequestSchema>

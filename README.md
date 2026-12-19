@@ -1,11 +1,13 @@
-Une API REST développée avec AdonisJS, dédiée à la génération de recettes et de leurs visuels par intelligence artificielle. Elle s’appuie sur LangChain pour interagir avec des modèles d’IA et sur LangGraph pour orchestrer les traitements nécessaires à la déduplication des recettes ainsi qu’à la génération simultanée de plusieurs recettes et de leurs visuels. Elle permet également d’alimenter d’autres applications grâce à une bibliothèque de recettes préalablement générées, utilisable sans clé API OpenRouter.
+
+Une API REST dédiée à la génération de recettes et de leurs visuels par IA, conçue pour réduire les temps de traitement grâce à l’orchestration et à la parallélisation des tâches. Elle permet par exemple de générer 20 recettes illustrées en environ 21 secondes, contre 14 secondes pour une seule.
 
 ### Fonctionnalités principales
 
-- Génération de lots de recettes et de leurs visuels par IA.
-- Orchestration et parallélisation des traitements avec LangGraph, Node.js.
+- Génération simultanée de plusieurs recettes et de leurs visuels par IA.
+- Interaction avec les modèles d’IA via LangChain.
+- Orchestration et exécution en parallèle des traitements avec LangGraph et Node.js.
 - Déduplication des recettes à partir des données de l’application cliente.
-- Bibliothèque de recettes fournie pour alimenter et tester d’autres applications sans clé OpenRouter.
+- Mise à disposition d’une bibliothèque de recettes prégénérées pour alimenter et tester d’autres applications sans clé API OpenRouter.
 - Génération et renouvellement de la bibliothèque via une commande CLI.
 
 ### Architecture du service
@@ -13,219 +15,152 @@ Une API REST développée avec AdonisJS, dédiée à la génération de recettes
 ```mermaid
 %%{init: {"flowchart": {"curve": "basis", "nodeSpacing": 35, "rankSpacing": 45, "wrappingWidth": 300}}}%%
 flowchart LR
-    API["API REST<br/>AdonisJS · NodeJs"]
+    API["API REST<br/>AdonisJS · Node.js"]
     Generate["Génération IA <br> Orchestration et traitements concurrents <br> LangGraph · LangChain · OpenRouter"]
     Read["Lecture aléatoire<br/>Sans IA"]
     Response["Réponse JSON<br/>Recettes et images"]
     BookDB[("Bibliothèque SQLite")]
-    AppDB[("Base applicative")]
+    AppDB[("BDD cliente")]
     Seed["Seed bibliothèque<br/>CLI"]
 
-    API ==>|"generate"| Generate
-    API ==>|"read"| Read
+    API ==>|"/recipes/generate"| Generate
+    API ==>|"/recipes/book"| Read
     Generate ==> Response
     Read ==> Response
 
-    Generate -.->|"Déduplication des recettes utilisateur"| AppDB
+    Generate -.->|"Déduplication des recettes de l’utilisateur<br/>si user_id est fourni"| AppDB
     Read -.->|"Lecture"| BookDB
-    Seed -.->|"Appel"| Generate
-    Generate -.->|"Déduplication des recettes bibliothèque"| BookDB
+    Seed -.-> Generate
+    Generate -.->|"Déduplication des recettes de la bibliothèque<br/>pendant le seed"| BookDB
     Seed -.->|"Recrée et remplit"| BookDB
 
     classDef boundary fill:#dbeafe,stroke:#2563eb,color:#172554,stroke-width:2px
     classDef processing fill:#f0fdf4,stroke:#16a34a,color:#14532d
     classDef infrastructure fill:#f1f5f9,stroke:#64748b,color:#334155
-    class Request,Response,AppDB boundary
-    class API,Generate,Read,BookDB,Seed infrastructure
+    class Response,API boundary
+    class AppDB,Generate,Read,BookDB,Seed infrastructure
 ```
 
 ### Performances et optimisations
 
-_Mesures indicatives, variables selon les modèles et les conditions d'exécution._
+Mesures indicatives, variables selon les modèles et les conditions d'exécution.
 
-<table>
-  <thead>
-    <tr>
-      <th scope="col">Génération parallèle</th>
-      <th scope="col">1 recette et son image</th>
-      <th scope="col">20 recettes et leurs visuels</th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr>
-      <td>Temps total traitement</td>
-      <td>Environ <strong>14 secondes</strong> (13957ms)</td>
-      <td>Environ <strong>21 secondes</strong> (20566ms)</td>
-    </tr>
-    <tr>
-        <td>Coût total textes</td>
-        <td>0,0004 $</td>
-      <td>0.009 $</td>
-    </tr>
-    <tr>
-        <td>Coût total visuels</td>
-        <td>0,004 $</td>
-      <td>0.071 $</td>
-    </tr>
+| Mesure | 1 recette illustrée | 20 recettes illustrées en parallèle |
+| --- | ---: | ---: |
+| Durée totale | 14 s (13 957 ms) | **21 s** (20 566 ms) |
+| Coût des textes (USD) | 0,0004 | 0,009 |
+| Coût des images (USD) | 0,004 | 0,071 |
 
-  </tbody>
-</table>
+## Prérequis
 
----
+- Node.js 24+
+- pnpm 10.28.1
+- OpenSSL pour générer le jeton
+- curl pour les exemples de requêtes
 
-## Installation et utilisation
+## Installation
 
-### Prérequis
-
-- Node.js 24 ou supérieur.
-- pnpm 10.28.1, la version déclarée dans `package.json`.
-- `openssl` pour générer le jeton d’authentification.
-- `curl` pour exécuter l’exemple de requête.
-
-### Installation et démarrage
-
-Le projet est configuré par défaut pour utiliser une bibliothèque de recettes déjà alimentée, permettant de tester l'API sans clé OpenRouter.
+Installer les dépendances du service IA.
 
 ```bash
 pnpm install
-cp .env.example .env
+```
+
+Créer le fichier d’environnement local sans remplacer un fichier existant.
+
+```bash
+cp -n .env.exemple .env
+```
+
+Générer la clé applicative AdonisJS.
+
+```bash
 node ace generate:key
 ```
 
-Générez un jeton d'authentification :
+Générer le jeton d’authentification de l’API.
 
 ```bash
 openssl rand -hex 32
 ```
 
-Renseignez sa valeur dans `SERVICE_TOKEN` dans le fichier `.env`, puis démarrez le serveur :
+Ouvrir `.env`, coller le jeton généré après `AI_SERVICE_TOKEN=`, puis enregistrer le fichier.
+
+```dotenv
+AI_SERVICE_TOKEN=<jeton généré par OpenSSL>
+```
+
+---
+
+Une bibliothèque SQLite de recettes préalablement générées permet de tester l’API sans clé OpenRouter.
+
+---
+
+La génération de recettes et de leurs visuels par intelligence artificielle nécessite une clé API [OpenRouter](https://openrouter.ai/) à renseigner dans le fichier `.env`. La clé doit avoir une limite de dépenses configurée et un solde disponible strictement supérieur à 1 USD.
+
+```dotenv
+OPENROUTER_API_KEY=...
+```
+
+## Démarrage et utilisation
+
+Lancer le service en développement.
 
 ```bash
 pnpm dev
 ```
 
-Conservez ce jeton confidentiel et ne le versionnez pas.
-
-### Première requête
+Vérifier la disponibilité du service depuis un autre terminal.
 
 ```bash
-curl -X POST http://127.0.0.1:3333/recipes/generate \
-  -H 'Authorization: Bearer VOTRE_SERVICE_TOKEN' \
+curl http://127.0.0.1:3333/health
+```
+
+Charger le jeton d’authentification.
+
+```bash
+export AI_SERVICE_TOKEN="$(sed -n 's/^AI_SERVICE_TOKEN=//p' .env)"
+```
+
+Tester l’authentification auprès du service.
+
+```bash
+curl http://127.0.0.1:3333/internal/ping -H "Authorization: Bearer $AI_SERVICE_TOKEN"
+```
+
+### `POST /recipes/book`
+
+Sélectionne aléatoirement des recettes et leurs visuels dans la bibliothèque SQLite, sans appel à OpenRouter.
+
+```bash
+curl http://127.0.0.1:3333/recipes/book \
+  -H "Authorization: Bearer $AI_SERVICE_TOKEN" \
   -H 'Content-Type: application/json' \
-  -d '{"prompt":"Je cherche un repas léger et savoureux."}'
+  -d '{"count": 5}'
 ```
 
-Remplacez `VOTRE_SERVICE_TOKEN` par le jeton renseigné dans votre fichier `.env`.
-
-L'API retourne un lot de recettes et leurs visuels, sélectionnés aléatoirement dans la bibliothèque fournie.
-
----
-
-## Configuration des modes de découverte
-
-| Mode                             | Fonctionnement                                 | Clé OpenRouter |
-| -------------------------------- | ---------------------------------------------- | -------------- |
-| `RECIPE_DISCOVERY_MODE=read`     | Simulation à partir de recettes existantes     | Non requise    |
-| `RECIPE_DISCOVERY_MODE=generate` | Génération IA et déduplication par utilisateur | Requise        |
-
-Le changement de mode nécessite un redémarrage du serveur.
-
-### Découverte sans IA — `read`
-
-Retourne des recettes aléatoires issues de la bibliothèque fournie, sans clé OpenRouter ni connexion à la base de l'application cliente.
-
-```dotenv
-RECIPE_GENERATION_MODE=read
-RECIPE_BOOK_SQLITE_DB=tmp/recipe_book.sqlite
-```
-
-#### Renouveler la bibliothèque de recettes
-
-Pour générer de nouvelles recettes et leurs visuels, gardez `RECIPE_GENERATION_MODE=read` et renseignez votre clé OpenRouter :
-
-```dotenv
-OPENROUTER_API_KEY=...
-```
-
-Puis lancez :
-
-```bash
-node ace recipes:seed-book
-```
-
-**Attention : cette commande supprime et reconstruit intégralement la bibliothèque existante.** Arrêtez les processus qui l'utilisent avant l'opération, puis redémarrez-les.
-
-La bibliothèque doit rester distincte de la base de données de l'application cliente.
-
-### Découverte par IA — `generate`
-
-Génère des recettes et leurs visuels à partir d'une demande utilisateur. La base de l'application cliente est consultée pour dédupliquer les noms des recettes par utilisateur.
-
-La table `recipes` doit contenir les colonnes `name` et `user_id`. L'API n'enregistre pas les recettes générées : leur persistance reste à la charge de l'application cliente.
-
-#### Environnement de développement — SQLite
-
-```dotenv
-RECIPE_GENERATION_MODE=generate
-OPENROUTER_API_KEY=...
-SQLITE_DB=../Mealo/database/database.sqlite
-```
-
-#### Environnements de production et de test — PostgreSQL
-
-```dotenv
-RECIPE_GENERATION_MODE=generate
-OPENROUTER_API_KEY=...
-
-DB_HOST=127.0.0.1
-DB_PORT=5432
-DB_DATABASE=laravel
-DB_USERNAME=mealo_recipe_reader
-DB_PASSWORD=...
-DB_SSL=true
-DB_SSL_REJECT_UNAUTHORIZED=true
-```
-
-Utilisez un compte PostgreSQL en lecture seule. N'exécutez aucune migration sur la base de l'application cliente.
-
----
-
-## Référence API
-
-Toutes les routes internes nécessitent une authentification :
-
-```http
-Authorization: Bearer <SERVICE_TOKEN>
-```
+| Champ | Obligatoire | Valeurs et contraintes |
+| --- | --- | --- |
+| `count` | Oui | De 1 à 20 inclus |
+| `meal_time` | Non | `breakfast`, `lunch`, `diner` ou `snack` |
 
 ### `POST /recipes/generate`
 
-Retourne un lot de recettes selon le mode configuré.
-
-| Paramètre  | `generate`                             | `read`                   |
-| ---------- | -------------------------------------- | ------------------------ |
-| `prompt`   | Obligatoire                            | Obligatoire, mais ignoré |
-| `owner_id` | Entier strictement positif obligatoire | Non requis               |
-
-#### Requête avec génération IA
+Génère des recettes et leurs visuels par intelligence artificielle avec [OpenRouter](https://openrouter.ai/), selon les préférences renseignées.
 
 ```bash
-curl -X POST http://127.0.0.1:3333/recipes/generate \
-  -H 'Authorization: Bearer VOTRE_SERVICE_TOKEN' \
+curl http://127.0.0.1:3333/recipes/generate \
+  -H "Authorization: Bearer $AI_SERVICE_TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{
-    "owner_id": 1,
-    "prompt": "Je cherche un repas léger et savoureux."
+    "count": 5,
+    "prompt": "Des recettes rapides à préparer",
+    "selected_meal_times": ["lunch", "diner"]
   }'
 ```
 
-#### Requête sans génération IA
-
-```bash
-curl -X POST http://127.0.0.1:3333/recipes/generate \
-  -H 'Authorization: Bearer VOTRE_SERVICE_TOKEN' \
-  -H 'Content-Type: application/json' \
-  -d '{
-    "prompt": "Je cherche un repas léger et savoureux."
-  }'
-```
+| Champ | Obligatoire | Valeurs et contraintes |
+| --- | --- | --- |
+| `count` | Non | Nombre de recettes à générer, de 1 à 20 inclus |
+| `prompt` | Non | Demande libre |
+| `selected_meal_times` | Non | Jusqu’à 4 valeurs parmi `breakfast`, `lunch`, `diner` et `snack` |

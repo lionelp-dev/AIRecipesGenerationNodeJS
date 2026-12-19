@@ -1,15 +1,11 @@
+import type { RecipeNameResult } from '../data/resources/recipe/recipe_name_result.resource.schema.ts'
+import { recipePrompt, recipeSystemPrompt } from '../prompts/recipe/recipe.prompt.ts'
 import { TraceExternalCall } from './trace_external_call.ts'
 import { createRecipeStoreRequestSchema } from '../data/requests/recipe/recipe_store.request.schema.ts'
 import { createOpenRouterTextResponseSchema } from './openrouter_text_response_schema.ts'
-import type { RecipeMetadata } from '../contracts/recipe_metadata.ts'
+import { INGREDIENT_CATEGORIES, MEAL_TIMES } from '../data/recipe_catalog.ts'
 import { RecipeOpenRouterChatModelFactory } from './recipe_openrouter_chat_model_factory.ts'
 import { inject } from '@adonisjs/core'
-
-export type RecipeGenerationInput = {
-  prompt: string
-  name: string
-  recipeMetadata: RecipeMetadata
-}
 
 @inject()
 export class RecipeOpenRouterGenerator {
@@ -18,11 +14,16 @@ export class RecipeOpenRouterGenerator {
     private readonly traceExternalCall: TraceExternalCall
   ) {}
 
-  async generate({ prompt, name, recipeMetadata }: RecipeGenerationInput) {
+  async generate(request: RecipeNameResult) {
+    const mealTime = MEAL_TIMES.find(({ slug }) => slug === request.requiredMealTimeSlug)
+    if (!mealTime) {
+      throw new Error('Le moment de repas imposé est absent du catalogue.')
+    }
+
     const schema = createRecipeStoreRequestSchema({
-      ingredient_categories: recipeMetadata.ingredientCategories,
-      meal_times: recipeMetadata.mealTimes,
-      expected_name: name,
+      ingredient_categories: INGREDIENT_CATEGORIES,
+      meal_times: [mealTime],
+      expected_name: request.name,
     })
     const response = await this.traceExternalCall.trace({
       service: 'OpenRouter',
@@ -32,20 +33,11 @@ export class RecipeOpenRouterGenerator {
           .create()
           .withStructuredOutput(schema, { method: 'jsonSchema', strict: true, includeRaw: true })
           .invoke([
-            { role: 'system', content: recipeSystemPrompt(recipeMetadata) },
-            { role: 'user', content: `Demande : ${prompt}\nNom imposé : ${name}` },
+            { role: 'system', content: recipeSystemPrompt(mealTime.slug) },
+            { role: 'user', content: recipePrompt(request) },
           ]),
     })
 
     return createOpenRouterTextResponseSchema(schema).parse(response)
   }
-}
-
-function recipeSystemPrompt(recipeMetadata: RecipeGenerationInput['recipeMetadata']) {
-  return `Tu es un chef cuisinier expert. Génère une recette complète et réaliste pour le nom fourni.
-Respecte strictement le schéma. Le nom doit correspondre exactement au nom demandé.
-Catégories autorisées : ${recipeMetadata.ingredientCategories.map((category) => `${category.id}: ${category.name}`).join(', ')}.
-Moments de repas autorisés : ${recipeMetadata.mealTimes.map((mealTime) => mealTime.slug).join(', ')}.
-Les moments de repas sont une contrainte métier, jamais une simple étiquette : la recette doit concrètement convenir à au moins l’un de ceux autorisés. Adapte le type de plat, les ingrédients et les portions, puis n’associe que les moments pour lesquels elle est réellement adaptée.
-L'image et image_data_url doivent être null.`
 }

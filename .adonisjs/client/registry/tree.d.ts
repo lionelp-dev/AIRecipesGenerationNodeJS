@@ -2,10 +2,8 @@
 import type { routes } from './index.ts'
 
 export interface ApiDefinition {
-  recipeDiscovery: {
-    discover: typeof routes['recipe_discovery.discover']
-  }
   recipes: {
+    book: typeof routes['recipes.book']
     generate: typeof routes['recipes.generate']
   }
 }

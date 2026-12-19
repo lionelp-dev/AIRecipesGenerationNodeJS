@@ -1,38 +1,27 @@
-import { MEAL_TIME, type MealTime } from '../constants.ts'
-import { RecipeGenerationBase } from '../use_cases/recipe_generation_base_use_case.ts'
-import env from '#start/env'
-import { inject } from '@adonisjs/core'
+import { recipeGenerationRequestSchema } from '../data/requests/recipe/recipe_generation.request.schema.ts'
+import { RecipeGenerationUseCase } from '../use_cases/recipe_generation_use_case.ts'
+import { RecipeRepository } from '../repositories/recipe_repository.ts'
+import { RecipeApplicationRepository } from '../repositories/recipe_application_repository.ts'
+import { NullRecipeRepository } from '../repositories/null_recipe_repository.ts'
 import type { HttpContext } from '@adonisjs/core/http'
 import z from 'zod'
 
-const mealTimeSchema = z.enum(MEAL_TIME) satisfies z.ZodType<MealTime>
-
-const recipesGenerationRequestSchema = z.object({
-  owner_id: z.number().int().positive().optional(),
-  prompt: z.string().trim().min(3).max(5000),
-  selected_meal_times: z.array(mealTimeSchema).max(4).default([]),
-})
-
-@inject()
 export default class RecipesGenerationController {
-  constructor(private readonly recipeGeneration: RecipeGenerationBase) {}
-
-  async generate({ request, response }: HttpContext) {
-    const parsed = recipesGenerationRequestSchema.safeParse(request.all())
+  async generate({ request, response, containerResolver }: HttpContext) {
+    const parsed = recipeGenerationRequestSchema.safeParse(request.all())
 
     if (!parsed.success) {
       return response.status(422).send({ errors: z.flattenError(parsed.error).fieldErrors })
     }
 
-    if (env.get('RECIPE_GENERATION_MODE') === 'generate' && parsed.data.owner_id === undefined) {
-      return response
-        .status(422)
-        .send({ errors: { owner_id: ['owner_id est requis en mode generate.'] } })
-    }
+    const { userId, ...input } = parsed.data
+    const repository =
+      userId === undefined
+        ? new NullRecipeRepository()
+        : new RecipeApplicationRepository({ userId })
 
-    return this.recipeGeneration.execute({
-      ownerId: parsed.data.owner_id,
-      prompt: parsed.data.prompt,
-    })
+    containerResolver.bindValue(RecipeRepository, repository)
+    const recipeGeneration = await containerResolver.make(RecipeGenerationUseCase)
+    return recipeGeneration.execute(input)
   }
 }
